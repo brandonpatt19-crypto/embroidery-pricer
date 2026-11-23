@@ -12,8 +12,14 @@ interface AssetsBinding {
   fetch(request: Request): Promise<Response>;
 }
 
+interface KvNamespaceBinding {
+  get(key: string): Promise<string | null>;
+  put(key: string, value: string): Promise<void>;
+}
+
 export interface Env {
   ASSETS: AssetsBinding;
+  TELEMETRY_KV?: KvNamespaceBinding;
   /**
    * Optional Cloudflare Worker secret (set only in Cloudflare Dashboard encrypted secrets,
    * never in source code or documentation). Accepted only via `Authorization: Bearer <secret>` header,
@@ -56,6 +62,7 @@ interface TelemetryState {
 }
 
 const CACHE_STATE_URL = "https://telemetry.embroiderypricer.internal/state-v2";
+const KV_STATE_KEY = "telemetry_state_v2";
 
 function createInitialState(): TelemetryState {
   return {
@@ -82,7 +89,26 @@ function createInitialState(): TelemetryState {
 
 let memoryState: TelemetryState | null = null;
 
-async function loadState(): Promise<TelemetryState> {
+async function loadState(env: Env): Promise<TelemetryState> {
+  if (env.TELEMETRY_KV) {
+    try {
+      const raw = await env.TELEMETRY_KV.get(KV_STATE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as TelemetryState;
+        memoryState = {
+          ...createInitialState(),
+          ...parsed,
+          counts: { ...createInitialState().counts, ...(parsed.counts ?? {}) },
+          byPage: parsed.byPage ?? {},
+          byShopType: parsed.byShopType ?? {},
+          byTopFeature: parsed.byTopFeature ?? {}
+        };
+        return memoryState;
+      }
+    } catch {
+      // Fallback to cache/memory if KV read fails
+    }
+  }
   if (memoryState) return memoryState;
   try {
     const cache = (caches as unknown as { default: Cache }).default;
@@ -106,11 +132,19 @@ async function loadState(): Promise<TelemetryState> {
   return memoryState;
 }
 
-async function saveState(state: TelemetryState): Promise<void> {
+async function saveState(state: TelemetryState, env: Env): Promise<void> {
   memoryState = state;
+  const serialized = JSON.stringify(state);
+  if (env.TELEMETRY_KV) {
+    try {
+      await env.TELEMETRY_KV.put(KV_STATE_KEY, serialized);
+    } catch {
+      // Ignore KV write error
+    }
+  }
   try {
     const cache = (caches as unknown as { default: Cache }).default;
-    const res = new Response(JSON.stringify(state), {
+    const res = new Response(serialized, {
       headers: {
         "Content-Type": "application/json",
         "Cache-Control": "public, max-age=2592000"
@@ -353,7 +387,7 @@ export default {
           VALID_EVENTS.includes(e as FunnelEventName)
         );
         if (validList.length > 0) {
-          const state = await loadState();
+          const state = await loadState(env);
           for (const evName of validList) {
             state.counts[evName] = (state.counts[evName] ?? 0) + 1;
             if (evName === "page_view" && typeof body.page === "string") {
@@ -361,7 +395,7 @@ export default {
               state.byPage[cleanPage] = (state.byPage[cleanPage] ?? 0) + 1;
             }
           }
-          await saveState(state);
+          await saveState(state, env);
         }
         return new Response(JSON.stringify({ ok: true }), {
           status: 200,
@@ -390,7 +424,7 @@ export default {
             { status: 400, headers: { "Content-Type": "application/json" } }
           );
         }
-        const state = await loadState();
+        const state = await loadState(env);
         const shopType = (body.shopType ?? "Not specified").slice(0, 80);
         const topFeature = (body.topFeature ?? "Not specified").slice(0, 100);
         const page = (body.page ?? "/").slice(0, 80);
@@ -423,7 +457,7 @@ export default {
             state.waitlistEntries.shift();
           }
         }
-        await saveState(state);
+        await saveState(state, env);
         return new Response(JSON.stringify({ ok: true }), {
           status: 200,
           headers: { "Content-Type": "application/json" }
@@ -437,7 +471,7 @@ export default {
     }
 
     if (request.method === "GET" && path === "/api/stats") {
-      const state = await loadState();
+      const state = await loadState(env);
       const isAdmin = isAdminAuthorized(request, env);
       return new Response(JSON.stringify(buildPublicSafeState(state, isAdmin), null, 2), {
         status: 200,
@@ -449,7 +483,7 @@ export default {
     }
 
     if (request.method === "GET" && path === "/stats") {
-      const state = await loadState();
+      const state = await loadState(env);
       const isAdmin = isAdminAuthorized(request, env);
       return new Response(renderStatsDashboardHtml(state, isAdmin), {
         status: 200,

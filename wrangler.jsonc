@@ -5,6 +5,12 @@
   "observability": {
     "enabled": true
   },
+  "kv_namespaces": [
+    {
+      "binding": "TELEMETRY_KV",
+      "id": "2209bb0972af48b39709731a94d0f664"
+    }
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS"
