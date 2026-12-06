@@ -140,6 +140,11 @@ body {
   line-height: 1.5;
 }
 
+.hero-start {
+  margin-top: 0.85rem;
+  min-height: 44px;
+}
+
 .hero-visual {
   display: flex;
   justify-content: center;
