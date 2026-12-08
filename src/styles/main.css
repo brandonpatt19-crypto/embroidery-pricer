@@ -1219,3 +1219,81 @@ body.print-preview-mode .quote-actions {
     height: auto !important;
   }
 }
+
+/* Homepage quote workspace: a compact form and a printed-job-ticket visual. */
+@media screen {
+  .quote-workspace {
+    --bg-page: #f4f5f2;
+    --bg-subtle: #f3f5f2;
+    --border-color: #d4dbd5;
+    --border-strong: #9caea2;
+    --text-main: #17231e;
+    --text-secondary: #35483e;
+    --text-muted: #50645a;
+    --primary: #195546;
+    --primary-hover: #123d33;
+    --primary-light: #eaf2ec;
+    --radius: 7px;
+  }
+
+  .quote-workspace .page-container { padding-top: clamp(1rem, 3vw, 2.25rem); }
+  .quote-workspace .quote-intro {
+    background: var(--bg-card);
+    border: 1px solid var(--border-color);
+    border-top: 3px solid var(--primary);
+    border-radius: var(--radius);
+    box-shadow: none;
+    padding: clamp(1rem, 3vw, 2rem);
+    gap: clamp(1rem, 3vw, 2.5rem);
+  }
+
+  .quote-workspace .quote-intro h1 {
+    font-size: clamp(1.65rem, 3.3vw, 2.6rem);
+    letter-spacing: -.035em;
+    line-height: 1.15;
+  }
+
+  .quote-eyebrow {
+    margin: 0 0 .4rem;
+    color: var(--primary);
+    font-size: .78rem;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: .1em;
+  }
+
+  .quote-start-options { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .9rem; }
+  .quote-start-options .btn { min-height: 44px; text-align: center; }
+  .quote-start-note { margin: .55rem 0 0; color: var(--text-muted); font-size: .85rem; }
+  .sample-ticket {
+    min-width: 0;
+    background: #f5f7f3;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius);
+    padding: .95rem 1rem .65rem;
+  }
+
+  .sample-job { margin: 0; color: var(--text-main); font-weight: 750; }
+  .sample-disclaimer { margin: .2rem 0 .65rem; font-size: .82rem; color: var(--text-muted); }
+  .sample-values { margin: 0; font-size: .86rem; }
+  .sample-values div { display: flex; justify-content: space-between; gap: .55rem; padding: .35rem 0; border-top: 1px solid var(--border-color); }
+  .sample-values dd { margin: 0; white-space: nowrap; font-weight: 750; font-variant-numeric: tabular-nums; }
+
+  .quote-workspace #input-stitches,
+  .quote-workspace #drop-zone { scroll-margin-top: 1.75rem; }
+  .quote-workspace .card,
+  .quote-workspace .waitlist-banner { box-shadow: none; }
+  .quote-workspace .drop-zone { background: #f7f9f5; border: 1px dashed var(--border-strong); }
+  .quote-workspace .drop-zone:is(:hover, .drag-over) { background: #eaf2ec; border-color: var(--primary); }
+  .quote-workspace .drop-icon-badge { display: none; }
+  .quote-workspace .privacy-badge { background: transparent; border-radius: 0; padding: 0; color: var(--text-muted); }
+  .quote-workspace .profit-summary-bar { background: #edf4ee; border-color: #c5d7c8; }
+  .quote-workspace .waitlist-banner { background: #f5f7f3; border-color: var(--border-color); }
+  .quote-workspace .kpi-primary,
+  .quote-workspace .price-table tr.active-break-row { background: #eaf2ec; border-color: #c5d7c8; }
+  .quote-workspace .link-styled { color: var(--primary); }
+
+  @media (min-width: 770px) {
+    .quote-workspace .quote-intro { grid-template-columns: minmax(0, 1.45fr) minmax(260px, 1fr); }
+  }
+}
