@@ -1,3 +1,5 @@
+import { attributedEvents, feedbackReasons, isSource, type Source } from "./attribution";
+
 /**
  * Cloudflare Worker (`shrill-fog-f96b`) for Embroidery Job Pricer (embroiderypricer.com).
  *
@@ -37,6 +39,11 @@ const VALID_EVENTS = [
   "calculation_edited",
   "quote_copied",
   "quote_printed",
+  "qualified_copy",
+  "qualified_print",
+  "feedback_yes",
+  "feedback_not_yet",
+  ...feedbackReasons.map((reason) => `feedback_reason_${reason}` as const),
   "waitlist_clicked",
   "waitlist_submitted",
   "supply_clicked"
@@ -56,6 +63,7 @@ interface TelemetryState {
   startedAt: string;
   counts: Record<FunnelEventName, number>;
   byPage: Record<string, number>;
+  bySource: Partial<Record<Source, Partial<Record<(typeof attributedEvents)[number], number>>>>;
   byShopType: Record<string, number>;
   byTopFeature: Record<string, number>;
   waitlistEntries: WaitlistEntry[];
@@ -76,11 +84,20 @@ function createInitialState(): TelemetryState {
       calculation_edited: 0,
       quote_copied: 0,
       quote_printed: 0,
+      qualified_copy: 0,
+      qualified_print: 0,
+      feedback_yes: 0,
+      feedback_not_yet: 0,
+      feedback_reason_rates: 0,
+      feedback_reason_job_options: 0,
+      feedback_reason_quote_output: 0,
+      feedback_reason_other: 0,
       waitlist_clicked: 0,
       waitlist_submitted: 0,
       supply_clicked: 0
     },
     byPage: {},
+    bySource: {},
     byShopType: {},
     byTopFeature: {},
     waitlistEntries: []
@@ -187,6 +204,7 @@ function buildPublicSafeState(state: TelemetryState, includePii: boolean) {
     startedAt: state.startedAt,
     counts: state.counts,
     byPage: state.byPage,
+    bySource: state.bySource,
     byShopType: state.byShopType ?? {},
     byTopFeature: state.byTopFeature ?? {},
     waitlistCount: state.counts.waitlist_submitted ?? 0,
@@ -377,6 +395,7 @@ export default {
           event?: string;
           events?: string[];
           page?: string;
+          source?: unknown;
         };
         const rawList: string[] = Array.isArray(body.events)
           ? body.events
@@ -388,7 +407,13 @@ export default {
         );
         if (validList.length > 0) {
           const state = await loadState(env);
-          for (const evName of validList) {
+          for (const evName of new Set(validList)) {
+            if (isSource(body.source) &&
+                (attributedEvents as readonly string[]).includes(evName)) {
+              const bucket = state.bySource[body.source] ??= {};
+              const attributedName = evName as (typeof attributedEvents)[number];
+              bucket[attributedName] = (bucket[attributedName] ?? 0) + 1;
+            }
             state.counts[evName] = (state.counts[evName] ?? 0) + 1;
             if (evName === "page_view" && typeof body.page === "string") {
               const cleanPage = body.page.slice(0, 80) || "/";

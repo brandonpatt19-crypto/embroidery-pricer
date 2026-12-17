@@ -1,3 +1,4 @@
+import { browserSource, quoteFeedbackEvents } from "../attribution";
 import {
   calculateJobQuote,
   createDefaultRates,
@@ -555,22 +556,78 @@ export function mountEmbroideryTool(root: HTMLElement): ToolController {
   const waitlistTopFeature = root.querySelector<HTMLSelectElement>("#waitlist-top-feature");
   const waitlistFeedback = root.querySelector<HTMLElement>("#waitlist-feedback");
 
-  function trackFunnelEvent(eventName: string): void {
-    if (typeof window === "undefined" || typeof fetch === "undefined") return;
-    // Never fire network requests during file_imported so the strict 0-network-requests-on-upload privacy invariant holds
-    if (eventName === "file_imported") return;
-    try {
-      const pagePath = window.location.pathname || "/";
-      void fetch("/api/event", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ event: eventName, page: pagePath }),
-        keepalive: true
-      }).catch(() => {});
-    } catch {
-      // Ignore network errors in offline or local preview mode
-    }
+  function sendFunnelEvents(events: string[]): Promise<boolean> {
+    if (typeof window === "undefined" || typeof fetch === "undefined") return Promise.resolve(false);
+    const allowedEvents = events.filter((event) => event !== "file_imported");
+    if (!allowedEvents.length) return Promise.resolve(false);
+    return fetch("/api/event", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ events: allowedEvents, page: window.location.pathname || "/", source: browserSource() }),
+      keepalive: true
+    }).then((response) => response.ok, () => false);
   }
+
+  function trackFunnelEvent(eventName: string): void {
+    void sendFunnelEvents([eventName]);
+  }
+
+  const feedbackHost = btnCopyQuote.closest(".quote-actions")!;
+  feedbackHost.insertAdjacentHTML("afterend", `
+    <form id="quote-feedback" class="quote-feedback no-print" hidden aria-labelledby="quote-feedback-title">
+      <fieldset>
+        <legend id="quote-feedback-title">Would you use this to quote your next job?</legend>
+        <p>Optional and anonymous. No quote details or files are sent.</p>
+        <label><input type="radio" name="quote-vote" value="yes" required> Yes</label>
+        <label><input type="radio" name="quote-vote" value="not_yet"> Not yet</label>
+        <label id="quote-reason-label" hidden for="quote-reason">What’s missing? (optional)</label>
+        <select id="quote-reason" hidden>
+          <option value="">Choose a reason</option>
+          <option value="rates">Rate or pricing controls</option>
+          <option value="job_options">Job or setup options</option>
+          <option value="quote_output">Quote or PDF format</option>
+          <option value="other">Something else</option>
+        </select>
+        <button type="submit" class="btn btn-secondary">Send feedback</button>
+      </fieldset>
+      <p id="quote-feedback-status" role="status"></p>
+    </form>`);
+  const quoteFeedback = root.querySelector<HTMLFormElement>("#quote-feedback")!;
+  const quoteFeedbackFields = quoteFeedback.querySelector("fieldset")!;
+  const feedbackStatus = quoteFeedback.querySelector<HTMLElement>("#quote-feedback-status")!;
+  const feedbackReason = quoteFeedback.querySelector<HTMLSelectElement>("#quote-reason")!;
+  const feedbackReasonLabel = quoteFeedback.querySelector<HTMLElement>("#quote-reason-label")!;
+  const feedbackKey = "embroidery_pricer_feedback_sent_v1";
+  let feedbackSent = false;
+  try { feedbackSent = window.sessionStorage.getItem(feedbackKey) === "1"; } catch { /* optional storage */ }
+
+  function showQuoteFeedback(): void {
+    if (!feedbackSent) quoteFeedback.hidden = false;
+  }
+
+  quoteFeedbackFields.addEventListener("change", () => {
+    const vote = quoteFeedback.querySelector<HTMLInputElement>('input[name="quote-vote"]:checked')?.value;
+    feedbackReason.hidden = feedbackReasonLabel.hidden = vote !== "not_yet";
+  });
+
+  quoteFeedback.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    if (quoteFeedback.hidden || feedbackSent || quoteFeedbackFields.disabled) return;
+    const vote = quoteFeedback.querySelector<HTMLInputElement>('input[name="quote-vote"]:checked')?.value ?? "";
+    const events = quoteFeedbackEvents(vote, feedbackReason.value);
+    if (!events.length) return;
+    quoteFeedbackFields.disabled = true;
+    const accepted = await sendFunnelEvents(events);
+    if (!accepted) {
+      quoteFeedbackFields.disabled = false;
+      feedbackStatus.textContent = "Feedback couldn’t be sent. You can try again.";
+      return;
+    }
+    feedbackSent = true;
+    try { window.sessionStorage.setItem(feedbackKey, "1"); } catch { /* optional storage */ }
+    quoteFeedbackFields.hidden = true;
+    feedbackStatus.textContent = "Thanks for the feedback.";
+  });
 
   // Sync rate inputs from loaded storage
   function syncRateInputsFromState(): void {
@@ -1059,8 +1116,25 @@ export function mountEmbroideryTool(root: HTMLElement): ToolController {
     recalculate();
   });
 
+  // Compare normalized quote inputs locally. Never transmit this snapshot or import metadata.
+  const quoteInputSignature = () => JSON.stringify([
+    Math.max(0, Math.floor(Number.parseFloat(inputStitches.value) || 0)),
+    Math.max(1, Math.floor(Number.parseFloat(inputColors.value) || 1)),
+    Math.max(0, Math.floor(Number.parseFloat(inputColorChanges.value) || 0)),
+    Math.max(1, Math.floor(Number.parseFloat(inputQuantity.value) || 1)),
+    inputCustomerGarment.checked,
+    inputCustomerGarment.checked ? 0 : Number.parseFloat(inputGarmentCost.value) || 0,
+    inputApplySetup.checked,
+    inputApplySetup.checked ? Number.parseFloat(inputSetupFee.value) || 0 : 0,
+    currentRates,
+    minutesPerPieceOverride
+  ]);
+  let initialQuoteSignature = "";
+  const isNonDefaultQuote = () => Number(inputStitches.value) > 0 &&
+    (currentDesign !== null || quoteInputSignature() !== initialQuoteSignature);
+
   btnCopyQuote.addEventListener("click", async () => {
-    trackFunnelEvent("quote_copied");
+    const qualifies = isNonDefaultQuote();
     const text = quoteTextOutput.value;
     try {
       if (navigator.clipboard && navigator.clipboard.writeText) {
@@ -1068,8 +1142,10 @@ export function mountEmbroideryTool(root: HTMLElement): ToolController {
       } else {
         quoteTextOutput.focus();
         quoteTextOutput.select();
-        document.execCommand("copy");
+        if (!document.execCommand("copy")) throw new Error("Clipboard unavailable");
       }
+      void sendFunnelEvents(qualifies ? ["quote_copied", "qualified_copy"] : ["quote_copied"]);
+      if (qualifies) showQuoteFeedback();
       copyFeedback.textContent = "Quote copied to clipboard!";
     } catch {
       quoteTextOutput.focus();
@@ -1082,7 +1158,9 @@ export function mountEmbroideryTool(root: HTMLElement): ToolController {
   });
 
   btnPrintQuote.addEventListener("click", () => {
-    trackFunnelEvent("quote_printed");
+    const qualifies = isNonDefaultQuote();
+    void sendFunnelEvents(qualifies ? ["quote_printed", "qualified_print"] : ["quote_printed"]);
+    if (qualifies) showQuoteFeedback();
     window.print();
   });
 
@@ -1190,6 +1268,7 @@ export function mountEmbroideryTool(root: HTMLElement): ToolController {
   }
 
   recalculate();
+  initialQuoteSignature = quoteInputSignature();
 
   const controller: ToolController = {
     loadFileBuffer,

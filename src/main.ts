@@ -1,4 +1,5 @@
 import "./styles/main.css";
+import { browserSource } from "./attribution";
 import { STORAGE_KEY } from "./storage/settings";
 import { mountEmbroideryTool } from "./ui/toolController";
 
@@ -12,7 +13,7 @@ function sendTelemetryEventsBatch(events: string[], pagePath: string): void {
     void fetch("/api/event", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ events, page: pagePath }),
+      body: JSON.stringify({ events, page: pagePath, source: browserSource() }),
       keepalive: true
     }).catch(() => {});
   } catch {

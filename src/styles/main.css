@@ -1297,3 +1297,19 @@ body.print-preview-mode .quote-actions {
     .quote-workspace .quote-intro { grid-template-columns: minmax(0, 1.45fr) minmax(260px, 1fr); }
   }
 }
+
+.quote-feedback {
+  margin-top: 1rem;
+  padding: .85rem 1rem;
+  border: 1px solid #cbd7cd;
+  border-radius: .65rem;
+  background: #f3f7f4;
+}
+.quote-feedback fieldset { min-width: 0; border: 0; padding: 0; margin: 0; }
+.quote-feedback legend { font-size: 1rem; font-weight: 700; }
+.quote-feedback p { margin: .4rem 0; }
+.quote-feedback label { margin-right: .9rem; }
+.quote-feedback label[for="quote-reason"]:not([hidden]) { display: block; margin: .6rem 0 .25rem; }
+.quote-feedback select { max-width: 100%; margin-right: .5rem; }
+.quote-feedback .btn { margin-top: .55rem; }
+.quote-feedback [role="status"]:empty { display: none; }
